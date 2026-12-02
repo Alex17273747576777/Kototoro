@@ -12,7 +12,6 @@ import coil3.SingletonImageLoader
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
-import coil3.request.size
 import coil3.toBitmap
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
