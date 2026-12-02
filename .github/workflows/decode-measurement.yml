@@ -1,0 +1,158 @@
+name: Page decode measurement (emulated device)
+
+# Why this file exists
+# --------------------
+# Two questions in the renderer route could not be answered without a device: what a page decode costs
+# at target size, and whether the size constraint actually reaches the decoder on the production path.
+# Everything else on that route is now either measured or verified in CI.
+#
+# The sandbox cannot run an emulator (no Android SDK, no Gradle, no /dev/kvm, 2 vCPU / 2 GB), so this
+# was probed on a GitHub-hosted ubuntu-latest runner instead: /dev/kvm present, kvm-ok reports
+# "KVM acceleration can be used", 4 vCPU, 16 GB RAM. That is what makes this job possible.
+#
+# Two measurements, deliberately separate
+# ---------------------------------------
+# 1. `--production` runs ProductionDecodeMeasurementTest: the real KototoroImagePipelineAdapter, so
+#    DecodePlanner, the LOD decision, the size constraint and Coil's decode all execute. This is the
+#    one that can answer "does the production path decode at target".
+# 2. `--synthetic` runs PageDecodeMeasurementTest: Coil alone, with and without a size constraint.
+#    A control. If both agree, the constraint is understood; if they disagree, the difference is the
+#    production code's own contribution and needs explaining before any number is quoted.
+#
+# What neither can conclude: timings from an emulator are not phone timings. Ratios and bitmap sizes
+# transfer; milliseconds do not. Every artefact carries the device model and API level for that reason.
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_level:
+        description: 'Emulator API level (aosp_atd image must exist for it)'
+        required: false
+        default: '35'
+      abi:
+        description: 'Emulator ABI (x86_64 on GitHub runners)'
+        required: false
+        default: 'x86_64'
+      iterations:
+        description: 'Iterations per (page, mode)'
+        required: false
+        default: '5'
+      which:
+        description: 'Which measurement to run'
+        type: choice
+        options:
+          - both
+          - production
+          - synthetic
+        default: both
+
+concurrency:
+  group: decode-measurement-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      API_LEVEL: ${{ github.event.inputs.api_level || '35' }}
+      ABI: ${{ github.event.inputs.abi || 'x86_64' }}
+      ITERATIONS: ${{ github.event.inputs.iterations || '5' }}
+      WHICH: ${{ github.event.inputs.which || 'both' }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      # KVM makes the emulator usable; without it this job would take hours. Fail here, loudly,
+      # rather than hanging inside the emulator step.
+      - name: Verify KVM acceleration
+        run: |
+          ls -l /dev/kvm
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cpu-checker
+          sudo kvm-ok
+
+      - name: Enable KVM for the runner user
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK platform and emulator image
+        run: |
+          sdkmanager --install "platforms;android-37.1" "build-tools;36.0.0" "platform-tools" \
+            "emulator" "system-images;android-${API_LEVEL};aosp_atd;${ABI}"
+          yes | sdkmanager --licenses > /dev/null || true
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      # A measurement taken on a tree that does not compile is not a measurement. This also catches a
+      # harness that references an API that moved, which is the likeliest failure of a new test file.
+      - name: Build app and test APKs
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
+
+      - name: Run measurement on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ env.API_LEVEL }}
+          target: aosp_atd
+          arch: ${{ env.ABI }}
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+          script: |
+            adb shell settings put global window_animation_scale 0
+            adb shell settings put global transition_animation_scale 0
+            adb shell settings put global animator_duration_scale 0
+            # Record what the numbers came from. An emulator's absolute timings are not a phone's.
+            adb shell getprop ro.product.model
+            adb shell getprop ro.build.version.sdk
+
+            run_class() {
+              echo "=== $1"
+              ./gradlew :app:connectedDebugAndroidTest \
+                -Pandroid.testInstrumentationRunnerArguments.class="$1" \
+                -Pandroid.testInstrumentationRunnerArguments.iterations="${ITERATIONS}" \
+                --no-daemon --stacktrace
+            }
+
+            if [ "$WHICH" = "both" ] || [ "$WHICH" = "production" ]; then
+              run_class org.skepsun.kototoro.perf.ProductionDecodeMeasurementTest
+            fi
+            if [ "$WHICH" = "both" ] || [ "$WHICH" = "synthetic" ]; then
+              run_class org.skepsun.kototoro.perf.PageDecodeMeasurementTest
+            fi
+
+      - name: Pull the measurements off the device
+        if: always()
+        run: |
+          mkdir -p salida
+          adb shell getprop ro.product.model > salida/device.txt || true
+          adb shell getprop ro.build.version.sdk >> salida/device.txt || true
+          for f in production-decode.json decode-measurement.json; do
+            adb pull "/sdcard/Android/data/org.skepsun.kototoro/files/$f" "salida/$f" \
+              || echo "$f not found"
+          done
+          cat salida/*.json 2>/dev/null || true
+
+      - name: Upload the measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: decode-measurement-api${{ env.API_LEVEL }}
+          path: |
+            salida/
+            app/build/reports/androidTests/connected/
+          if-no-files-found: warn
+          retention-days: 90
