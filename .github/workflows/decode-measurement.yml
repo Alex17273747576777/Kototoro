@@ -87,20 +87,25 @@ jobs:
           ls -l /dev/kvm
 
       # Do NOT use android-actions/setup-android here: v3 runs `sdkmanager tools`, a package that no
-      # longer exists, and the step dies with "Failed to find package 'tools'" (run 46985234803). The
-      # ubuntu-latest image already ships the SDK and cmdline-tools, so this uses what is there.
-      - name: Install SDK components with the preinstalled sdkmanager
+      # longer exists, and the step dies with "Failed to find package 'tools'" (run 46985234803).
+      # Also do not assume sdkmanager is on PATH - on this image it is not (run 46985517295). Locate it,
+      # and let AGP manage build-tools itself instead of pinning a version that may not exist.
+      - name: Install SDK components with the preinstalled cmdline-tools
         run: |
-          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
-          command -v sdkmanager
-          sdkmanager --version
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager --install "platforms;android-37.1" "platform-tools" "emulator" \
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "SDK_ROOT=$SDK_ROOT"
+          SDKMGR="$(find "$SDK_ROOT" -name sdkmanager -type f 2>/dev/null | sort | tail -1)"
+          if [ -z "$SDKMGR" ]; then echo "sdkmanager not found under $SDK_ROOT" >&2; exit 1; fi
+          echo "using $SDKMGR"
+          yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+          # Only what AGP cannot fetch on its own: the emulator, its system image, and the platform
+          # the app compiles against (compileSdk 37.1).
+          "$SDKMGR" --install "platforms;android-37.1" "platform-tools" "emulator" \
             "system-images;android-${API_LEVEL};aosp_atd;${ABI}"
-          # The emulator binary lives in the SDK's own directory; put it on PATH for the next step.
-          echo "${ANDROID_HOME}/emulator" >> "$GITHUB_PATH"
-          echo "${ANDROID_HOME}/platform-tools" >> "$GITHUB_PATH"
-          emulator -version | head -2 || true
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/emulator" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          ls "$SDK_ROOT/emulator/emulator" && "$SDK_ROOT/emulator/emulator" -version | head -2
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
