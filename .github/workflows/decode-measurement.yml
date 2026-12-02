@@ -86,14 +86,21 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install SDK platform and emulator image
+      # Do NOT use android-actions/setup-android here: v3 runs `sdkmanager tools`, a package that no
+      # longer exists, and the step dies with "Failed to find package 'tools'" (run 46985234803). The
+      # ubuntu-latest image already ships the SDK and cmdline-tools, so this uses what is there.
+      - name: Install SDK components with the preinstalled sdkmanager
         run: |
-          sdkmanager --install "platforms;android-37.1" "build-tools;36.0.0" "platform-tools" \
-            "emulator" "system-images;android-${API_LEVEL};aosp_atd;${ABI}"
-          yes | sdkmanager --licenses > /dev/null || true
+          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+          command -v sdkmanager
+          sdkmanager --version
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platforms;android-37.1" "platform-tools" "emulator" \
+            "system-images;android-${API_LEVEL};aosp_atd;${ABI}"
+          # The emulator binary lives in the SDK's own directory; put it on PATH for the next step.
+          echo "${ANDROID_HOME}/emulator" >> "$GITHUB_PATH"
+          echo "${ANDROID_HOME}/platform-tools" >> "$GITHUB_PATH"
+          emulator -version | head -2 || true
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
