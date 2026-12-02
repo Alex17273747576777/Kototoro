@@ -66,7 +66,7 @@ class PageDecodeMeasurementTest {
         val pages = pageSizes.map { size ->
             val file = File(workDir, "page_${size.name}.jpg")
             if (!file.exists() || file.length() == 0L) writePageJpeg(size, file)
-            PageSize(name = size.name, width = size.width, height = size.height, file = file)
+            ResolvedPage(size = size, file = file)
         }
         val server = SyntheticLocalImageServer(pages.map { it.file })
         // Same caveat as the production harness: HiltTestApplication is not a SingletonImageLoader.Factory.
@@ -98,7 +98,7 @@ class PageDecodeMeasurementTest {
                         if (!result.bitmap.isRecycled) result.bitmap.recycle()
                     }
                     rows += Row(
-                        page = page.name,
+                        page = page.size.name,
                         mode = if (constrained) "constrained_${targetWidth}x$targetHeight" else "unconstrained",
                         medianMillis = median(times),
                         bitmapWidthPx = width,
@@ -232,7 +232,12 @@ class PageDecodeMeasurementTest {
         val name: String,
         val width: Int,
         val height: Int,
-        val file: File? = null,
+    )
+
+    /** A generated page together with the file it was written to. */
+    private data class ResolvedPage(
+        val size: PageSize,
+        val file: File,
     )
 
     private data class Decoded(
