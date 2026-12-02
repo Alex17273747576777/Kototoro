@@ -123,28 +123,10 @@ jobs:
           arch: ${{ env.ABI }}
           disable-animations: true
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
-          script: |
-            adb shell settings put global window_animation_scale 0
-            adb shell settings put global transition_animation_scale 0
-            adb shell settings put global animator_duration_scale 0
-            # Record what the numbers came from. An emulator's absolute timings are not a phone's.
-            adb shell getprop ro.product.model
-            adb shell getprop ro.build.version.sdk
-
-            run_class() {
-              echo "=== $1"
-              ./gradlew :app:connectedDebugAndroidTest \
-                -Pandroid.testInstrumentationRunnerArguments.class="$1" \
-                -Pandroid.testInstrumentationRunnerArguments.iterations="${ITERATIONS}" \
-                --no-daemon --stacktrace
-            }
-
-            if [ "$WHICH" = "both" ] || [ "$WHICH" = "production" ]; then
-              run_class org.skepsun.kototoro.perf.ProductionDecodeMeasurementTest
-            fi
-            if [ "$WHICH" = "both" ] || [ "$WHICH" = "synthetic" ]; then
-              run_class org.skepsun.kototoro.perf.PageDecodeMeasurementTest
-            fi
+          # The runner executes this with /usr/bin/sh (dash); the first attempt failed there with exit
+          # code 2 immediately after "Emulator booted", which is a parse failure, not a test failure.
+          # So the body lives in a bash script and this only calls it.
+          script: bash scripts/perf/run-decode-measurement.sh
 
       - name: Pull the measurements off the device
         if: always()
