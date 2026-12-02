@@ -126,7 +126,9 @@ jobs:
           # The runner executes this with /usr/bin/sh (dash); the first attempt failed there with exit
           # code 2 immediately after "Emulator booted", which is a parse failure, not a test failure.
           # So the body lives in a bash script and this only calls it.
-          script: bash scripts/perf/run-decode-measurement.sh
+          # Absolute path: the action runs its script from a temporary directory, not the repo root,
+          # so a relative path fails with 'No such file or directory' (run 46994140793).
+          script: bash "$GITHUB_WORKSPACE/scripts/perf/run-decode-measurement.sh"
 
       - name: Pull the measurements off the device
         if: always()
