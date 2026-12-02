@@ -35,6 +35,9 @@ keystore
 release.keystore
 app/keystore/
 *.sh
+# ...except the measurement driver, which is tracked on purpose: a CI harness that only exists on
+# one machine is not a harness. (Silently ignored, it produced 'No such file or directory' in run 46997529952.)
+!scripts/perf/*.sh
 !scripts/build_cloudstream_runtime.sh
 !desktop-app/run-macos.sh
 !desktop-app/run-linux.sh
