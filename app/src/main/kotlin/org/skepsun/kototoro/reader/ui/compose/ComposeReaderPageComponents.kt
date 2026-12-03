@@ -451,12 +451,24 @@ internal fun ReaderPreviewImage(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val request = remember(page.readerKey, previewUrl, isCropEnabled, isReaderOptimizationEnabled) {
+    // The preview is drawn across the viewport, so the size it is drawn at is the viewport; the
+    // encoded size is not known before it decodes. Without this the preview was decoded at the
+    // source's original resolution and scaled down here.
+    var previewViewport by remember(page.readerKey) { mutableStateOf(IntSize.Zero) }
+    val previewDecodeSize = ReaderAuxiliaryDecodeSize.resolve(source = null, viewport = previewViewport)
+    val request = remember(
+        page.readerKey,
+        previewUrl,
+        isCropEnabled,
+        isReaderOptimizationEnabled,
+        previewDecodeSize,
+    ) {
         ImageRequest.Builder(context)
             .data(previewUrl)
             .mangaSourceExtra(page.source)
             .transformations(ComposeReaderPageTransformation(isCropEnabled, page.split))
             .apply {
+                previewDecodeSize?.let { size(it.width, it.height) }
                 if (isReaderOptimizationEnabled) memoryCachePolicy(CachePolicy.READ_ONLY)
             }
             .build()
@@ -467,7 +479,9 @@ internal fun ReaderPreviewImage(
         contentDescription = null,
         contentScale = contentScale,
         colorFilter = colorFilter,
-        modifier = modifier,
+        modifier = modifier.onSizeChanged {
+            previewViewport = IntSize(it.width, it.height)
+        },
     )
 }
 
@@ -749,12 +763,29 @@ private fun ZoomableReaderImage(
         }
     }
 
+    // The source size is known here from the previous decode, and the viewport from measurement.
+    val zoomDecodeSize = ReaderAuxiliaryDecodeSize.resolve(
+        source = if (imageWidth > 0 && imageHeight > 0) IntSize(imageWidth, imageHeight) else null,
+        viewport = IntSize(viewportWidth, viewportHeight),
+    )
+
     AsyncImage(
-        model = remember(uri, pageKey, split, isCropEnabled, isAnimated, isReaderOptimizationEnabled) {
+        model = remember(
+            uri,
+            pageKey,
+            split,
+            isCropEnabled,
+            isAnimated,
+            isReaderOptimizationEnabled,
+            zoomDecodeSize,
+        ) {
             ImageRequest.Builder(context)
                 .data(uri)
                 .allowHardware(!isAnimated)
                 .apply {
+                    // What this view draws at zoom 1 is the page fitted into the measured viewport;
+                    // decoding without a size meant the source at full resolution, scaled down here.
+                    zoomDecodeSize?.let { size(it.width, it.height) }
                     if (!isAnimated) transformations(ComposeReaderPageTransformation(isCropEnabled, split))
                     if (isReaderOptimizationEnabled) memoryCachePolicy(CachePolicy.DISABLED)
                 }

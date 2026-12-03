@@ -45,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -263,7 +264,7 @@ fun ComposeNovelChapter(
     content: String,
     settings: NovelReaderSettings,
     translation: NovelChapterTranslation?,
-    imageModel: (String) -> Any?,
+    imageModel: (String, Int) -> Any?,
     chapterId: Long = 0L,
     chapterIndex: Int = 0,
     novelMarkings: List<NovelMarkingEntity> = emptyList(),
@@ -464,7 +465,7 @@ private fun buildNovelComposeWindowBlocks(chapters: List<NovelComposeChapterCont
 private fun ComposeNovelChapterWindow(
     chapters: List<NovelComposeChapterContent>,
     settings: NovelReaderSettings,
-    imageModel: (String) -> Any?,
+    imageModel: (String, Int) -> Any?,
     onImageClick: ((String) -> Unit)?,
     onTap: ((x: Float, y: Float, viewport: IntSize) -> Unit)?,
     onLongPress: (() -> Unit)?,
@@ -717,7 +718,7 @@ private fun ComposeNovelChapterWindow(
 @Composable
 fun ComposeNovelReaderRoute(
     viewModel: NovelComposeReaderViewModel,
-    imageModel: (String) -> Any?,
+    imageModel: (String, Int) -> Any?,
     animationsEnabled: Boolean = true,
     onSettingsChanged: (NovelReaderSettings) -> Unit = {},
     onToggleTranslation: () -> Unit = {},
@@ -1572,7 +1573,7 @@ private fun ComposeNovelPagedChapter(
     chapters: List<NovelComposeChapterContent>,
     settings: NovelReaderSettings,
     animationsEnabled: Boolean,
-    imageModel: (String) -> Any?,
+    imageModel: (String, Int) -> Any?,
     onImageClick: ((String) -> Unit)?,
     onTap: ((x: Float, y: Float, viewport: IntSize) -> Unit)?,
     onLongPress: (() -> Unit)?,
@@ -2518,7 +2519,7 @@ private fun highlightedNovelText(
 private fun NovelTextWithImageBlocks(
     text: String,
     inlineImages: Map<String, String>,
-    imageModel: (String) -> Any?,
+    imageModel: (String, Int) -> Any?,
     imageContext: NovelComposeImageContext?,
     onImageClick: ((String) -> Unit)?,
     style: androidx.compose.ui.text.TextStyle,
@@ -2561,7 +2562,7 @@ private fun NovelTextWithImageBlocks(
 @Composable
 private fun NovelComposeImage(
     path: String,
-    imageModel: (String) -> Any?,
+    imageModel: (String, Int) -> Any?,
     imageContext: NovelComposeImageContext?,
     onClick: ((String) -> Unit)?,
 ) {
@@ -2592,6 +2593,10 @@ private fun NovelComposeImage(
             detectImageLongPress { onClick(path) }
         }
     }
+    // The illustration is drawn across the available width, so that width is what it is decoded to.
+    // Without this the fallback below decoded the source at its original resolution and scaled it
+    // down into the column, which is the same waste H1 describes in the page path.
+    var illustrationWidth by remember(path) { mutableIntStateOf(0) }
     if (bitmap != null) {
         androidx.compose.foundation.Image(
             bitmap = bitmap!!.asImageBitmap(),
@@ -2600,9 +2605,14 @@ private fun NovelComposeImage(
         )
     } else {
         AsyncImage(
-            model = imageModel(path),
+            model = imageModel(
+                path,
+                illustrationWidth,
+            ),
             contentDescription = null,
-            modifier = clickModifier.fillMaxWidth(),
+            modifier = clickModifier.fillMaxWidth().onSizeChanged {
+                illustrationWidth = it.width
+            },
         )
     }
 }

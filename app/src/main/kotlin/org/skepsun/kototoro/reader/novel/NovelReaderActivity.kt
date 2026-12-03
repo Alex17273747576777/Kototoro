@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Base64
+import coil3.request.ImageRequest
 import android.view.KeyEvent
 import android.view.View
 import androidx.activity.viewModels
@@ -953,7 +954,19 @@ class NovelReaderActivity :
                         ) {
                         ComposeNovelReaderRoute(
                             viewModel = composeReaderViewModel,
-                            imageModel = { it },
+                            imageModel = { path, widthPx ->
+                                // The illustration is drawn across the column, so the column's width is
+                                // the size to decode to; 0 means it has not been measured yet and Coil
+                                // gets no constraint, exactly as before.
+                                if (widthPx > 0) {
+                                    ImageRequest.Builder(this@NovelReaderActivity)
+                                        .data(path)
+                                        .size(widthPx)
+                                        .build()
+                                } else {
+                                    path
+                                }
+                            },
                             animationsEnabled = !isEInkModeEnabled,
                             onSettingsChanged = ::applyNovelReaderSettings,
                             onToggleTranslation = ::toggleTranslation,
