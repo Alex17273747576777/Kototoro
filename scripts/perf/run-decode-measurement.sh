@@ -38,3 +38,26 @@ fi
 if [ "$WHICH" = "both" ] || [ "$WHICH" = "synthetic" ]; then
     run_class org.skepsun.kototoro.perf.PageDecodeMeasurementTest
 fi
+
+# Collect here, while the emulator is still up. A later workflow step cannot do it: the action kills
+# the emulator as soon as this script returns, so `adb pull` after it fails with "device offline" and
+# the artifact ends up with no measurements in it (run 47001672190).
+#
+# The path carries the applicationIdSuffix: the debug build is org.skepsun.kototoro.debug, so the
+# unscoped path ../../org.skepsun.kototoro/files/... does not exist.
+mkdir -p salida
+for pkg in org.skepsun.kototoro.debug org.skepsun.kototoro; do
+    for f in production-decode.json decode-measurement.json; do
+        remote="/sdcard/Android/data/${pkg}/files/${f}"
+        if adb shell test -f "$remote" 2>/dev/null; then
+            adb pull "$remote" "salida/${f}"
+        fi
+    done
+done
+echo "=== collected:"
+ls -l salida/ || true
+for f in salida/*.json; do
+    [ -e "$f" ] || continue
+    echo "--- $f"
+    cat "$f"
+done

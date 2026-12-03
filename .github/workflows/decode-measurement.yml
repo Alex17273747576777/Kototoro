@@ -130,17 +130,17 @@ jobs:
           # so a relative path fails with 'No such file or directory' (run 46994140793).
           script: bash "$GITHUB_WORKSPACE/scripts/perf/run-decode-measurement.sh"
 
-      - name: Pull the measurements off the device
+      # The collection happens inside the emulator step, while the device is still alive; see
+      # scripts/perf/run-decode-measurement.sh. This step only reports what was collected.
+      - name: Show the measurements
         if: always()
         run: |
-          mkdir -p salida
-          adb shell getprop ro.product.model > salida/device.txt || true
-          adb shell getprop ro.build.version.sdk >> salida/device.txt || true
-          for f in production-decode.json decode-measurement.json; do
-            adb pull "/sdcard/Android/data/org.skepsun.kototoro/files/$f" "salida/$f" \
-              || echo "$f not found"
+          ls -l salida/ || true
+          for f in salida/*.json; do
+            [ -e "$f" ] || continue
+            echo "--- $f"
+            cat "$f"
           done
-          cat salida/*.json 2>/dev/null || true
 
       - name: Upload the measurements
         if: always()
