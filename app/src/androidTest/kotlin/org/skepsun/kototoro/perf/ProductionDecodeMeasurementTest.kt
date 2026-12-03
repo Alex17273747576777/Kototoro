@@ -31,10 +31,6 @@ import org.skepsun.kototoro.reader.ui.compose.ComposeReaderImageState
 import org.skepsun.kototoro.reader.ui.pager.ReaderPage
 import java.io.BufferedOutputStream
 import java.io.File
-import java.net.InetAddress
-import java.net.ServerSocket
-import java.net.Socket
-import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
@@ -106,17 +102,15 @@ class ProductionDecodeMeasurementTest {
         // used is written into the JSON, because a measurement has to say what it measured.
         val loaderSelection = imageLoaderOrNull()
         log("image loader: ${loaderSelection.origin}")
-        val server = ProductionLocalImageServer(pages.map { it.file!! })
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val recorded = HashMap<Long, Pair<Int, Int>>()
         val rows = ArrayList<Row>()
 
         try {
             pages.forEachIndexed { index, spec ->
-                val url = server.urlFor(spec.file!!.name)
                 val pageId = PageId(index + 1L)
                 val page = readerPage(pageId, url, index)
-                val stub = StubPipeline(MeasurementContentProvider.uriFor(spec.file!!)) { w, h ->
+                val stub = StubPipeline(Uri.fromFile(spec.file!!)) { w, h ->
                     recorded[pageId.value] = w to h
                 }
                 val adapter = KototoroImagePipelineAdapter(
@@ -185,7 +179,6 @@ class ProductionDecodeMeasurementTest {
                 adapter.close()
             }
         } finally {
-            server.close()
             scope.cancel()
         }
 
@@ -291,12 +284,17 @@ class ProductionDecodeMeasurementTest {
         private val onDecoded: (Int, Int) -> Unit,
     ) : ComposeReaderImagePipeline {
 
-        // A content:// URI, not the server's http:// URL, and that is the whole point. The adapter
-        // probes the page with AndroidRegionDecoderFactory, which opens the source through
-        // ContentResolver (openInputStream) - and ContentResolver knows nothing about http://, so with
-        // a URL the probe throws, the plan is never computed (plannedDecodeSize stays null) and Coil
-        // then decodes at the original resolution with no size constraint at all. The first run of this
-        // harness showed exactly that: 1600x2400 arriving as 1600x2400 on a 1080-wide viewport.
+        // A file:// URI, not the server's http:// URL, and that is the whole point. The adapter probes
+        // the page with AndroidRegionDecoderFactory, which opens the source through
+        // ContentResolver.openInputStream - and ContentResolver understands content://, file:// and
+        // android.resource://, but not http://. With a URL the probe threw, the plan was never computed
+        // (plannedDecodeSize stayed null) and Coil decoded at the original resolution: the first run of
+        // this harness showed a 1600x2400 page arriving as 1600x2400 on a 1080-wide viewport.
+        //
+        // content:// was tried first, through a provider in the androidTest APK. That works for the
+        // probe but the provider is hosted by the test APK's own process, which carries no Kotlin
+        // runtime, so every openFile died with ClassNotFoundException: kotlin.jvm.internal.Intrinsics.
+        // file:// needs no extra process and is a source a reader really uses (offline and ZIP pages).
         override fun observe(page: ReaderPage, force: Boolean): Flow<ComposeReaderImageState> =
             flowOf(ComposeReaderImageState.OriginalReady(contentUri, isAnimated = false))
 
@@ -401,62 +399,4 @@ class ProductionDecodeMeasurementTest {
         val decodedReportedHeight: Int,
         val cacheHits: Int,
     )
-}
-
-/** Minimal HTTP/1.1 file server on loopback, so the bytes travel the real network stack. */
-private class ProductionLocalImageServer(files: List<File>) {
-
-    private val socket = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
-    private val port = socket.localPort
-    private val byName = files.associateBy { it.name }
-    @Volatile
-    private var running = true
-
-    init {
-        thread(isDaemon = true, name = "local-image-server") {
-            while (running) {
-                val client = try {
-                    socket.accept()
-                } catch (e: Exception) {
-                    break
-                }
-                client.use { serve(it) }
-            }
-        }
-    }
-
-    fun urlFor(name: String): String = "http://127.0.0.1:$port/$name"
-
-    private fun serve(client: Socket) {
-        val request = client.getInputStream().bufferedReader().readLine() ?: return
-        val path = request.split(' ').getOrNull(1)?.trimStart('/') ?: ""
-        val file = byName[path]
-        val out = client.getOutputStream()
-        if (file == null) {
-            out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".toByteArray())
-            out.flush()
-            return
-        }
-        val bytes = file.readBytes()
-        val header = buildString {
-            append("HTTP/1.1 200 OK\r\n")
-            append("Content-Type: image/jpeg\r\n")
-            append("Content-Length: ").append(bytes.size).append("\r\n")
-            append("Connection: close\r\n\r\n")
-        }
-        out.write(header.toByteArray())
-        out.write(bytes)
-        out.flush()
-    }
-
-    fun close() {
-        running = false
-        runCatching { socket.close() }
-    }
-}
-
-private object MeasurementContentSource : ContentSource {
-    override val name: String = "Measurement"
-    override val locale: String = "en"
-    override val contentType: ContentType = ContentType.MANGA
 }
