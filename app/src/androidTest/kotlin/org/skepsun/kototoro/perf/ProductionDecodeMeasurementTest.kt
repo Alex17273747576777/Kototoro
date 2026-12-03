@@ -25,6 +25,7 @@ import org.skepsun.kototoro.reader.core.IntSize
 import org.skepsun.kototoro.reader.core.PageId
 import org.skepsun.kototoro.reader.image.KototoroImagePipelineAdapter
 import org.skepsun.kototoro.reader.image.ReaderImageAsset
+import org.skepsun.kototoro.reader.image.ReaderImageLoadState
 import org.skepsun.kototoro.reader.ui.compose.ComposeReaderImagePipeline
 import org.skepsun.kototoro.reader.ui.compose.ComposeReaderImageState
 import org.skepsun.kototoro.reader.ui.pager.ReaderPage
@@ -133,9 +134,18 @@ class ProductionDecodeMeasurementTest {
                 // Its bitmap is NOT recycled: the adapter keeps it in the memory cache, and recycling a
                 // cached bitmap is how an earlier version of this harness measured 1-2 ms recoveries
                 // that were never decodes, and reported bytes = 0 for a recycled allocation.
-                adapter.retryAsset(pageId)?.let { warm ->
-                    log("warm-up ${spec.name}: ${describe(warm)}")
+                val warm = adapter.retryAsset(pageId)
+                if (warm == null) {
+                    // The adapter never throws for a page it cannot load: it records Failed(cause) and
+                    // returns null, so "no asset" on its own says nothing. The cause is the finding.
+                    val failure = adapter.loadStates.value[pageId]
+                    log("warm-up ${spec.name}: null, load state = $failure")
+                    throw IllegalStateException(
+                        "${spec.name}: the production adapter could not load the page: $failure",
+                        (failure as? ReaderImageLoadState.Failed)?.cause,
+                    )
                 }
+                log("warm-up ${spec.name}: ${describe(warm)}")
 
                 val times = ArrayList<Long>(iterations)
                 var width = 0
