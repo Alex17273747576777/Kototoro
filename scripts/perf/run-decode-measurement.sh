@@ -62,7 +62,7 @@ collect() {
     mkdir -p salida
     # The progress log and the error file are the difference between "the test passed" and "the test
     # measured something": on run 47012096965 both harnesses reported OK in seconds and left nothing.
-    for name in production-decode.json decode-measurement.json tiled-decode.json measure-progress.log measure-error.txt; do
+    for name in production-decode.json decode-measurement.json tiled-decode.json encode-cost.json measure-progress.log measure-error.txt; do
         # Redirect stderr away from the file: on an earlier attempt it was captured into it, which made
         # a failed run-as look like a successful read of 52 bytes.
         if adb exec-out run-as "$PKG" cat "files/$name" > "salida/$name" 2>/dev/null \
@@ -97,6 +97,14 @@ if [ "$WHICH" = "both" ] || [ "$WHICH" = "synthetic" ]; then
 fi
 if [ "$WHICH" = "both" ] || [ "$WHICH" = "tiled" ]; then
     run_class org.skepsun.kototoro.perf.TiledDecodeMeasurementTest
+    collect
+    for f in salida/*; do
+        [ -e "$f" ] || continue
+        mv "$f" "${f%.*}.tiled.${f##*.}"
+    done
+fi
+if [ "$WHICH" = "both" ] || [ "$WHICH" = "encode" ]; then
+    run_class org.skepsun.kototoro.perf.EncodeCostMeasurementTest
     collect
 fi
 

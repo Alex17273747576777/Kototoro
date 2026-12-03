@@ -45,6 +45,7 @@ on:
           - production
           - synthetic
           - tiled
+          - encode
         default: both
 
 concurrency:
