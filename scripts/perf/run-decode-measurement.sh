@@ -42,17 +42,16 @@ fi
 # Collect here, while the emulator is still up. A later workflow step cannot do it: the action kills
 # the emulator as soon as this script returns, so `adb pull` after it fails with "device offline" and
 # the artifact ends up with no measurements in it (run 47001672190).
-#
-# The path carries the applicationIdSuffix: the debug build is org.skepsun.kototoro.debug, so the
-# unscoped path ../../org.skepsun.kototoro/files/... does not exist.
 mkdir -p salida
-for pkg in org.skepsun.kototoro.debug org.skepsun.kototoro; do
-    for f in production-decode.json decode-measurement.json; do
-        remote="/sdcard/Android/data/${pkg}/files/${f}"
-        if adb shell test -f "$remote" 2>/dev/null; then
-            adb pull "$remote" "salida/${f}"
-        fi
-    done
+echo "=== what the device actually has"
+adb shell ls -l /sdcard/Android/data/ || true
+adb shell 'for d in /sdcard/Android/data/*/files; do echo "$d"; ls -l "$d" 2>/dev/null; done' || true
+echo "=== pulling any measurement file found"
+# Whatever the on-device layout turns out to be, pull every JSON that looks like a measurement rather
+# than hard-coding a path that the applicationIdSuffix can move (run 47004282341 collected nothing).
+for remote in $(adb shell 'find /sdcard/Android/data -name "*-decode.json" -o -name "decode-measurement.json" 2>/dev/null' | tr -d '\r'); do
+    echo "found: $remote"
+    adb pull "$remote" "salida/$(basename "$remote")" || true
 done
 echo "=== collected:"
 ls -l salida/ || true
