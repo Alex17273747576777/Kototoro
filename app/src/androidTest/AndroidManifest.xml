@@ -3,6 +3,13 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <application>
+        <!-- Serves the harness's generated pages over content:// so that the production region decoder
+             can probe them; see MeasurementContentProvider for why an http URL is not enough. -->
+        <provider
+            android:name="org.skepsun.kototoro.perf.MeasurementContentProvider"
+            android:authorities="kototoro-test.pages"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <!-- ProviderTestRule uses the platform mocks, which are an optional library since API 28. -->
         <uses-library android:name="android.test.mock" android:required="true" />
         <!-- The Hilt test application does not provide the production WorkManager configuration. -->

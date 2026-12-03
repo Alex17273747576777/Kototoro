@@ -48,6 +48,7 @@ echo "test apk: $test_apk"
 adb install -r -t "$app_apk"
 adb install -r -t "$test_apk"
 
+# Note that both harnesses write files with the same names; the caller collects after each one.
 run_class() {
     local class_name="$1"
     echo "=== running $class_name"
@@ -78,6 +79,12 @@ collect() {
 if [ "$WHICH" = "both" ] || [ "$WHICH" = "production" ]; then
     run_class org.skepsun.kototoro.perf.ProductionDecodeMeasurementTest
     collect
+    # Rename, or the control run overwrites the production numbers: the two harnesses use the same
+    # file names and this script runs them one after the other.
+    for f in salida/*; do
+        [ -e "$f" ] || continue
+        mv "$f" "${f%.*}.production.${f##*.}"
+    done
 fi
 if [ "$WHICH" = "both" ] || [ "$WHICH" = "synthetic" ]; then
     run_class org.skepsun.kototoro.perf.PageDecodeMeasurementTest

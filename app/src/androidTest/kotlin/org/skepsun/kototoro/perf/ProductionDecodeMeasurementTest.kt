@@ -115,7 +115,9 @@ class ProductionDecodeMeasurementTest {
                 val url = server.urlFor(spec.file!!.name)
                 val pageId = PageId(index + 1L)
                 val page = readerPage(pageId, url, index)
-                val stub = StubPipeline(url) { w, h -> recorded[pageId.value] = w to h }
+                val stub = StubPipeline(MeasurementContentProvider.uriFor(spec.file!!)) { w, h ->
+                    recorded[pageId.value] = w to h
+                }
                 val adapter = KototoroImagePipelineAdapter(
                     context = context,
                     composePipeline = stub,
@@ -128,24 +130,32 @@ class ProductionDecodeMeasurementTest {
                 )
 
                 // Warm-up: first acquisition pays class loading, codec init and thread-pool creation.
-                adapter.retryAsset(pageId)?.let(::releaseAsset)
+                // Its bitmap is NOT recycled: the adapter keeps it in the memory cache, and recycling a
+                // cached bitmap is how an earlier version of this harness measured 1-2 ms recoveries
+                // that were never decodes, and reported bytes = 0 for a recycled allocation.
+                adapter.retryAsset(pageId)?.let { warm ->
+                    log("warm-up ${spec.name}: ${describe(warm)}")
+                }
 
                 val times = ArrayList<Long>(iterations)
                 var width = 0
                 var height = 0
                 var bytes = 0L
                 var kind = ""
+                var cacheHits = 0
                 repeat(iterations) {
                     val started = System.nanoTime()
                     val asset = adapter.retryAsset(pageId) ?: error("no asset for ${spec.name}")
                     val elapsed = System.nanoTime() - started
+                    // A warm asset that comes back in well under a millisecond is a cache hit, not a
+                    // decode. Counting them keeps "median delay" from being quoted as "decode cost".
+                    if (elapsed < 1_000_000L) cacheHits++
                     times += elapsed / 1_000_000L
                     val measured = measure(asset)
                     width = measured.width
                     height = measured.height
                     bytes = measured.bytes
                     kind = measured.kind
-                    releaseAsset(asset)
                 }
                 log(
                     "${spec.name}: ${kind} ${width}x${height} ${bytes}B " +
@@ -160,6 +170,7 @@ class ProductionDecodeMeasurementTest {
                     bytes = bytes,
                     decodedReportedWidth = recorded[pageId.value]?.first ?: 0,
                     decodedReportedHeight = recorded[pageId.value]?.second ?: 0,
+                    cacheHits = cacheHits,
                 )
                 adapter.close()
             }
@@ -230,6 +241,9 @@ class ProductionDecodeMeasurementTest {
         }
     }
 
+    private fun describe(asset: ReaderImageAsset): String =
+        measure(asset).let { "${it.kind} ${it.width}x${it.height} ${it.bytes}B" }
+
     private fun measure(asset: ReaderImageAsset): Measured = when (asset) {
         is ReaderImageAsset.ComposeImage -> {
             val bitmap = asset.imageBitmap.asAndroidBitmap()
@@ -263,12 +277,18 @@ class ProductionDecodeMeasurementTest {
      * nothing else. `observe` emits `OriginalReady` immediately so the adapter proceeds to decode.
      */
     private class StubPipeline(
-        private val url: String,
+        private val contentUri: Uri,
         private val onDecoded: (Int, Int) -> Unit,
     ) : ComposeReaderImagePipeline {
 
+        // A content:// URI, not the server's http:// URL, and that is the whole point. The adapter
+        // probes the page with AndroidRegionDecoderFactory, which opens the source through
+        // ContentResolver (openInputStream) - and ContentResolver knows nothing about http://, so with
+        // a URL the probe throws, the plan is never computed (plannedDecodeSize stays null) and Coil
+        // then decodes at the original resolution with no size constraint at all. The first run of this
+        // harness showed exactly that: 1600x2400 arriving as 1600x2400 on a 1080-wide viewport.
         override fun observe(page: ReaderPage, force: Boolean): Flow<ComposeReaderImageState> =
-            flowOf(ComposeReaderImageState.OriginalReady(Uri.parse(url), isAnimated = false))
+            flowOf(ComposeReaderImageState.OriginalReady(contentUri, isAnimated = false))
 
         override suspend fun getTrimmedBounds(uri: Uri): IntRect? = null
 
@@ -345,7 +365,8 @@ class ProductionDecodeMeasurementTest {
             sb.append("\"bitmap\": [").append(row.width).append(", ").append(row.height).append("], ")
             sb.append("\"bytes\": ").append(row.bytes).append(", ")
             sb.append("\"decoded_reported\": [").append(row.decodedReportedWidth).append(", ")
-            sb.append(row.decodedReportedHeight).append("]}")
+            sb.append(row.decodedReportedHeight).append("], ")
+            sb.append("\"cache_hits\": ").append(row.cacheHits).append("}")
             if (index != rows.lastIndex) sb.append(',')
             sb.append('\n')
         }
@@ -368,6 +389,7 @@ class ProductionDecodeMeasurementTest {
         val bytes: Long,
         val decodedReportedWidth: Int,
         val decodedReportedHeight: Int,
+        val cacheHits: Int,
     )
 }
 
