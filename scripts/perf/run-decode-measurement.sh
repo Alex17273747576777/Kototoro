@@ -27,6 +27,7 @@ run_class() {
     ./gradlew :app:connectedDebugAndroidTest \
         -Pandroid.testInstrumentationRunnerArguments.class="${class_name}" \
         -Pandroid.testInstrumentationRunnerArguments.iterations="${ITERATIONS}" \
+        -Pkototoro.abi=x86_64 \
         --no-daemon --stacktrace
 }
 

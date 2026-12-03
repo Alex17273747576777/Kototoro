@@ -36,7 +36,17 @@ def requestedTaskNames = gradle.startParameter.taskNames.collect { it.toLowerCas
 def debugOnlyAbiBuild = !requestedTaskNames.isEmpty() &&
 	requestedTaskNames.any { it.contains('debug') } &&
 	requestedTaskNames.every { !it.contains('release') && !it.contains('nightly') }
-def activeAbiFilters = debugOnlyAbiBuild ? ['arm64-v8a'] : allAbiFilters
+// A debug-only build ships one ABI (arm64-v8a) to keep the APK small... unless the build is meant to
+// run on an emulator. connectedAndroidTest then finds the emulator's x86_64 device incompatible and
+// reports "Found 1 connected device(s), 0 of which were compatible" - which reads like a broken
+// emulator but is this line (run 46999524742). Asking for an instrumented run asks for every ABI, and
+// -Pkototoro.abi=... pins one explicitly.
+def instrumentedRun = gradle.startParameter.taskNames.any {
+	it.toLowerCase(Locale.ROOT).contains('connected') ||
+		it.toLowerCase(Locale.ROOT).contains('androidtest')
+}
+def forcedAbi = project.findProperty('kototoro.abi')
+def activeAbiFilters = forcedAbi ? [forcedAbi] : (debugOnlyAbiBuild && !instrumentedRun ? ['arm64-v8a'] : allAbiFilters)
 
 android {
 	// Phase B: Compose 1.12 requires compileSdk 37; targetSdk stays 36
