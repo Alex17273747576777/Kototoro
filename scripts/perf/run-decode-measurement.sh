@@ -47,11 +47,24 @@ echo "=== what the device actually has"
 adb shell ls -l /sdcard/Android/data/ || true
 adb shell 'for d in /sdcard/Android/data/*/files; do echo "$d"; ls -l "$d" 2>/dev/null; done' || true
 echo "=== pulling any measurement file found"
-# Whatever the on-device layout turns out to be, pull every JSON that looks like a measurement rather
-# than hard-coding a path that the applicationIdSuffix can move (run 47004282341 collected nothing).
+# /sdcard/Android/data is empty on the ATD image, which means getExternalFilesDir() returned null and
+# the harness fell back to context.filesDir (run 47007093961). Internal storage is read through
+# `run-as`, which works because the debug build is debuggable.
 for remote in $(adb shell 'find /sdcard/Android/data -name "*-decode.json" -o -name "decode-measurement.json" 2>/dev/null' | tr -d '\r'); do
-    echo "found: $remote"
+    echo "external: $remote"
     adb pull "$remote" "salida/$(basename "$remote")" || true
+done
+for pkg in org.skepsun.kototoro.debug org.skepsun.kototoro; do
+    echo "run-as $pkg:"
+    adb shell run-as "$pkg" ls -l files 2>/dev/null || true
+    for name in production-decode.json decode-measurement.json; do
+        [ -e "salida/$name" ] && continue
+        if adb exec-out run-as "$pkg" cat "files/$name" > "salida/$name" 2>/dev/null && [ -s "salida/$name" ]; then
+            echo "internal: ${pkg}/files/${name}"
+        else
+            rm -f "salida/$name"
+        fi
+    done
 done
 echo "=== collected:"
 ls -l salida/ || true
