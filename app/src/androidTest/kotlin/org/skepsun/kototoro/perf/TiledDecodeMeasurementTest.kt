@@ -107,6 +107,7 @@ class TiledDecodeMeasurementTest {
                         val firstStart = System.nanoTime()
                         val first = session.decodeRegion(region, sampleSize) as Bitmap
                         val firstMs = (System.nanoTime() - firstStart) / 1_000_000L
+                        first.recycle()
 
                         val regionTimes = ArrayList<Long>(iterations)
                         repeat(iterations) {
@@ -160,8 +161,9 @@ class TiledDecodeMeasurementTest {
                         session.close()
                     }
                 }
-                first.recycle()
             }
+        } finally {
+            // Sessions are closed per iteration above; nothing else here owns a native decoder.
         }
 
         val json = toJson(rows)
