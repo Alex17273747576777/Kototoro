@@ -59,17 +59,20 @@ run_class() {
 
 collect() {
     mkdir -p salida
-    for name in production-decode.json decode-measurement.json; do
-        # Redirect stderr away from the file: on the previous attempt it was captured into it, which
-        # made a failed run-as look like a successful read of 52 bytes.
+    # The progress log and the error file are the difference between "the test passed" and "the test
+    # measured something": on run 47012096965 both harnesses reported OK in seconds and left nothing.
+    for name in production-decode.json decode-measurement.json measure-progress.log measure-error.txt; do
+        # Redirect stderr away from the file: on an earlier attempt it was captured into it, which made
+        # a failed run-as look like a successful read of 52 bytes.
         if adb exec-out run-as "$PKG" cat "files/$name" > "salida/$name" 2>/dev/null \
-            && head -c 1 "salida/$name" | grep -q '{'; then
+            && [ -s "salida/$name" ]; then
             echo "collected $name"
         else
             rm -f "salida/$name"
             echo "no $name on the device"
         fi
     done
+    adb logcat -d -v time -s AndroidRuntime:E TestRunner:I '*:S' > salida/logcat-test.txt 2>/dev/null || true
 }
 
 if [ "$WHICH" = "both" ] || [ "$WHICH" = "production" ]; then

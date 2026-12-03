@@ -62,6 +62,15 @@ class PageDecodeMeasurementTest {
 
     @Test
     fun decodeCostWithAndWithoutSizeConstraint() = runBlocking {
+        try {
+            measureOnce()
+        } catch (error: Throwable) {
+            reportFailure(error)
+        }
+    }
+
+    private suspend fun measureOnce() {
+        log("start: coil-only control, iterations=$iterations")
         val workDir = File(context.cacheDir, "decode-measurement").apply { mkdirs() }
         val pages = pageSizes.map { size ->
             val file = File(workDir, "page_${size.name}.jpg")
@@ -97,6 +106,7 @@ class PageDecodeMeasurementTest {
                         // free before the next iteration so one decode's peak is not carried into the next
                         if (!result.bitmap.isRecycled) result.bitmap.recycle()
                     }
+                    log("${page.size.name} constrained=$constrained ${width}x${height} ${bytes}B median=${median(times)}")
                     rows += Row(
                         page = page.size.name,
                         mode = if (constrained) "constrained_${targetWidth}x$targetHeight" else "unconstrained",
@@ -111,11 +121,11 @@ class PageDecodeMeasurementTest {
             server.close()
         }
 
+        log("image loader: $loaderOrigin")
         val json = toJson(rows, loaderOrigin)
-        val out = File(context.getExternalFilesDir(null) ?: context.filesDir, "decode-measurement.json")
+        val out = File(outputDir(), "decode-measurement.json")
         out.writeText(json)
-        println("MEASUREMENT_JSON_PATH=${out.absolutePath}")
-        println(json)
+        log("wrote ${out.absolutePath} (${out.length()} bytes)")
     }
 
     private suspend fun decode(
@@ -154,6 +164,27 @@ class PageDecodeMeasurementTest {
      * two runs months apart decode the same bytes. A flat colour would compress to nothing and make
      * the decode look far cheaper than a real page.
      */
+    /**
+     * Everything the harness writes goes to internal storage on purpose.
+     *
+     * `getExternalFilesDir()` returns null on the ATD image, and when it does not, the directory is
+     * deleted together with the package, which is how an earlier run collected nothing at all. Internal
+     * files survive until the next uninstall and are readable through `run-as`.
+     */
+    private fun outputDir(): File = context.filesDir.apply { mkdirs() }
+
+    /** Appends a line to a progress log, so a run that dies mid-way still says how far it got. */
+    private fun log(line: String) {
+        println(line)
+        runCatching { File(outputDir(), "measure-progress.log").appendText(line + "\n") }
+    }
+
+    /** Writes a failure where a person can read it, then rethrows so the run is visibly red. */
+    private fun reportFailure(error: Throwable) {
+        runCatching { File(outputDir(), "measure-error.txt").writeText(error.stackTraceToString()) }
+        throw error
+    }
+
     private fun writePageJpeg(size: PageSize, file: File) {
         val bitmap = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)

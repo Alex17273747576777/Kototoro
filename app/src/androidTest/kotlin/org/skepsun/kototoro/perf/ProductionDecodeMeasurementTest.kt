@@ -83,17 +83,28 @@ class ProductionDecodeMeasurementTest {
 
     @Test
     fun productionDecodePathCostPerPage() = runBlocking {
+        try {
+            measureOnce()
+        } catch (error: Throwable) {
+            reportFailure(error)
+        }
+    }
+
+    private suspend fun measureOnce() {
+        log("start: production decode path, iterations=$iterations")
         val workDir = File(context.cacheDir, "production-decode").apply { mkdirs() }
         pages.forEach { spec ->
             val file = File(workDir, "page_${spec.name}.jpg")
             if (!file.exists() || file.length() == 0L) writePageJpeg(spec, file)
             spec.file = file
+            log("page ${spec.name}: ${file.length()} bytes")
         }
         // The test application is HiltTestApplication, which is NOT a SingletonImageLoader.Factory, so
         // SingletonImageLoader.get() throws here. Try it anyway - if a future Hilt test setup installs the
         // app's loader, that is the more faithful configuration - and otherwise build a real one. Which was
         // used is written into the JSON, because a measurement has to say what it measured.
         val loaderSelection = imageLoaderOrNull()
+        log("image loader: ${loaderSelection.origin}")
         val server = ProductionLocalImageServer(pages.map { it.file!! })
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val recorded = HashMap<Long, Pair<Int, Int>>()
@@ -136,6 +147,10 @@ class ProductionDecodeMeasurementTest {
                     kind = measured.kind
                     releaseAsset(asset)
                 }
+                log(
+                    "${spec.name}: ${kind} ${width}x${height} ${bytes}B " +
+                        "median=${median(times)}ms decoded_reported=${recorded[pageId.value]}",
+                )
                 rows += Row(
                     page = spec.name,
                     assetKind = kind,
@@ -154,10 +169,9 @@ class ProductionDecodeMeasurementTest {
         }
 
         val json = toJson(rows, loaderSelection.origin)
-        val out = File(context.getExternalFilesDir(null) ?: context.filesDir, "production-decode.json")
+        val out = File(outputDir(), "production-decode.json")
         out.writeText(json)
-        println("MEASUREMENT_JSON_PATH=${out.absolutePath}")
-        println(json)
+        log("wrote ${out.absolutePath} (${out.length()} bytes)")
     }
 
     /**
@@ -168,6 +182,34 @@ class ProductionDecodeMeasurementTest {
      * "does the planner's size reach the decoder" and not "does the app's full pipeline cost X". The
      * selection is recorded so the two can never be confused after the fact.
      */
+    /**
+     * Everything the harness writes goes to internal storage on purpose.
+     *
+     * `getExternalFilesDir()` returns null on the ATD image, and when it does not, the directory is
+     * deleted together with the package, which is how an earlier run collected nothing at all. Internal
+     * files survive until the next uninstall and are readable through `run-as`, which is all a CI job
+     * needs.
+     */
+    private fun outputDir(): File = context.filesDir.apply { mkdirs() }
+
+    /** Appends a line to a progress log, so a run that dies mid-way still says how far it got. */
+    private fun log(line: String) {
+        println(line)
+        runCatching {
+            File(outputDir(), "measure-progress.log").appendText(line + "\n")
+        }
+    }
+
+    /** Writes a failure where a person can read it, then rethrows so the run is visibly red. */
+    private fun reportFailure(error: Throwable) {
+        runCatching {
+            File(outputDir(), "measure-error.txt").writeText(
+                error.stackTraceToString(),
+            )
+        }
+        throw error
+    }
+
     private fun imageLoaderOrNull(): LoaderSelection = runCatching {
         LoaderSelection(SingletonImageLoader.get(context), "singleton(app)")
     }.getOrElse {
