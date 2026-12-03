@@ -51,7 +51,7 @@ adb install -r -t "$test_apk"
 run_class() {
     local class_name="$1"
     echo "=== running $class_name"
-    adb shell am instrument -w -r \
+    adb shell am instrument -w \
         -e class "$class_name" \
         -e iterations "$ITERATIONS" \
         "${PKG}.test/${RUNNER}" | tr -d '\r'
