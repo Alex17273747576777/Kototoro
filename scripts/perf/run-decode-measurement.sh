@@ -2,16 +2,28 @@
 # Runs the decode measurements on the emulator the caller already booted.
 #
 # Kept as a file rather than an inline `script:` block because android-emulator-runner executes that
-# block with /usr/bin/sh (dash), and the first attempt died with exit code 2 right after "Emulator
-# booted" - before running anything - which is the signature of a parse failure, not a test failure.
-# Bash is what the commands are written for, so bash is what runs them.
+# block with the same shell as this container's /bin/sh, and the first attempt died with exit code 2
+# right after "Emulator booted" - before running anything - which is the signature of a parse
+# failure, not a test failure.
+#
+# Why install and instrument by hand instead of `./gradlew connectedDebugAndroidTest`:
+#   - AGP uninstalls the APKs when the task finishes, so by the time anything could read the result
+#     files out of internal storage, `run-as` answers "unknown package" (run 47009472224);
+#   - `getExternalFilesDir()` returns null on the ATD image, so the harness writes to context.filesDir
+#     and only `run-as` can read it back;
+#   - connectedAndroidTest also refuses an x86_64 emulator unless the ABI set is widened (that fix is
+#     kept in app/build.gradle regardless, because it is a real bug).
+# Driving adb directly keeps the device alive between the measurement and the copy, which is the only
+# requirement that actually matters here.
 
 set -euo pipefail
 
+cd "$GITHUB_WORKSPACE"
 WHICH="${WHICH:-both}"
 ITERATIONS="${ITERATIONS:-5}"
+PKG=org.skepsun.kototoro.debug
+RUNNER=org.skepsun.kototoro.HiltTestRunner
 
-cd "$GITHUB_WORKSPACE"
 echo "device:"
 adb shell getprop ro.product.model
 adb shell getprop ro.build.version.sdk
@@ -20,52 +32,55 @@ adb shell getprop ro.product.cpu.abi
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
+# Measurement runs must not compete with the platform's own background churn.
+adb shell cmd package compile -m speed -f "$PKG" >/dev/null 2>&1 || true
+
+app_apk="$(find app/build/outputs/apk/debug -name '*x86_64*.apk' | head -1)"
+test_apk="$(find app/build/outputs/apk -path '*androidTest*' -name '*.apk' | head -1)"
+if [ -z "$app_apk" ] || [ -z "$test_apk" ]; then
+    echo "APKs not found (app='$app_apk' test='$test_apk')" >&2
+    find app/build/outputs -name '*.apk' >&2 || true
+    exit 1
+fi
+echo "app apk:  $app_apk"
+echo "test apk: $test_apk"
+
+adb install -r -t "$app_apk"
+adb install -r -t "$test_apk"
 
 run_class() {
     local class_name="$1"
     echo "=== running $class_name"
-    ./gradlew :app:connectedDebugAndroidTest \
-        -Pandroid.testInstrumentationRunnerArguments.class="${class_name}" \
-        -Pandroid.testInstrumentationRunnerArguments.iterations="${ITERATIONS}" \
-        -Pkototoro.abi=x86_64 \
-        --no-daemon --stacktrace
+    adb shell am instrument -w -r \
+        -e class "$class_name" \
+        -e iterations "$ITERATIONS" \
+        "${PKG}.test/${RUNNER}" | tr -d '\r'
 }
 
-# Production first: it is the one that answers the question this whole harness exists for.
+collect() {
+    mkdir -p salida
+    for name in production-decode.json decode-measurement.json; do
+        # Redirect stderr away from the file: on the previous attempt it was captured into it, which
+        # made a failed run-as look like a successful read of 52 bytes.
+        if adb exec-out run-as "$PKG" cat "files/$name" > "salida/$name" 2>/dev/null \
+            && head -c 1 "salida/$name" | grep -q '{'; then
+            echo "collected $name"
+        else
+            rm -f "salida/$name"
+            echo "no $name on the device"
+        fi
+    done
+}
+
 if [ "$WHICH" = "both" ] || [ "$WHICH" = "production" ]; then
     run_class org.skepsun.kototoro.perf.ProductionDecodeMeasurementTest
+    collect
 fi
 if [ "$WHICH" = "both" ] || [ "$WHICH" = "synthetic" ]; then
     run_class org.skepsun.kototoro.perf.PageDecodeMeasurementTest
+    collect
 fi
 
-# Collect here, while the emulator is still up. A later workflow step cannot do it: the action kills
-# the emulator as soon as this script returns, so `adb pull` after it fails with "device offline" and
-# the artifact ends up with no measurements in it (run 47001672190).
-mkdir -p salida
-echo "=== what the device actually has"
-adb shell ls -l /sdcard/Android/data/ || true
-adb shell 'for d in /sdcard/Android/data/*/files; do echo "$d"; ls -l "$d" 2>/dev/null; done' || true
-echo "=== pulling any measurement file found"
-# /sdcard/Android/data is empty on the ATD image, which means getExternalFilesDir() returned null and
-# the harness fell back to context.filesDir (run 47007093961). Internal storage is read through
-# `run-as`, which works because the debug build is debuggable.
-for remote in $(adb shell 'find /sdcard/Android/data -name "*-decode.json" -o -name "decode-measurement.json" 2>/dev/null' | tr -d '\r'); do
-    echo "external: $remote"
-    adb pull "$remote" "salida/$(basename "$remote")" || true
-done
-for pkg in org.skepsun.kototoro.debug org.skepsun.kototoro; do
-    echo "run-as $pkg:"
-    adb shell run-as "$pkg" ls -l files 2>/dev/null || true
-    for name in production-decode.json decode-measurement.json; do
-        [ -e "salida/$name" ] && continue
-        if adb exec-out run-as "$pkg" cat "files/$name" > "salida/$name" 2>/dev/null && [ -s "salida/$name" ]; then
-            echo "internal: ${pkg}/files/${name}"
-        else
-            rm -f "salida/$name"
-        fi
-    done
-done
 echo "=== collected:"
 ls -l salida/ || true
 for f in salida/*.json; do
