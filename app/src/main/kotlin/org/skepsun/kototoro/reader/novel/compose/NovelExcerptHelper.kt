@@ -21,12 +21,25 @@ import java.io.File
 
 object NovelExcerptHelper {
 
-    suspend fun loadExcerptBitmap(context: Context, uriString: String?): Bitmap? = withContext(Dispatchers.IO) {
+    /**
+     * Width, in pixels, that a quote card draws its illustration at
+     * (`NovelExcerptCardRenderer.computeLayout` fixes the card at 1080 px). The loaded bitmap is never
+     * shown scaled: it is a source for the exported PNG, so decoding to this width is exact rather than
+     * approximate, and the only thing it drops is detail below the card's own resolution.
+     */
+    internal const val EXCERPT_IMAGE_WIDTH_PX = 1080
+
+    suspend fun loadExcerptBitmap(
+        context: Context,
+        uriString: String?,
+        targetWidthPx: Int = EXCERPT_IMAGE_WIDTH_PX,
+    ): Bitmap? = withContext(Dispatchers.IO) {
         if (uriString.isNullOrBlank()) return@withContext null
         runCatching {
             val request = ImageRequest.Builder(context)
                 .data(uriString)
                 .allowHardware(false)
+                .apply { if (targetWidthPx > 0) size(targetWidthPx) }
                 .build()
             SingletonImageLoader.get(context).execute(request).toBitmapOrNull()
         }.getOrNull() ?: runCatching {
