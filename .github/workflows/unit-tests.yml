@@ -45,7 +45,10 @@ jobs:
       # compiling every test source - which is what catches a test that references something that does not exist.
       - name: Run unit tests
         run: |
-          FILTER="${{ github.event.inputs.test_filter || 'org.skepsun.kototoro.reader.*' }}"
+          # Vacio = toda la suite. Antes caia por defecto a los tests del lector, que es comodo para
+          # medir pero deja el resto del proyecto sin compilar en CI: justo lo que este workflow
+          # existe para evitar. El filtro se sigue pasando a mano cuando se quiere ir rapido.
+          FILTER="${{ github.event.inputs.test_filter || '' }}"
           echo "filter: $FILTER"
           if [ -n "$FILTER" ]; then
             ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace --tests "$FILTER"
