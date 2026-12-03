@@ -109,7 +109,7 @@ class ProductionDecodeMeasurementTest {
         try {
             pages.forEachIndexed { index, spec ->
                 val pageId = PageId(index + 1L)
-                val page = readerPage(pageId, url, index)
+                val page = readerPage(pageId, Uri.fromFile(spec.file!!).toString(), index)
                 val stub = StubPipeline(Uri.fromFile(spec.file!!)) { w, h ->
                     recorded[pageId.value] = w to h
                 }
@@ -399,4 +399,17 @@ class ProductionDecodeMeasurementTest {
         val decodedReportedHeight: Int,
         val cacheHits: Int,
     )
+}
+
+/**
+ * A [ContentSource] that exists only to satisfy [ReaderPage]. Nothing in the measured path reads it:
+ * the adapter is handed the page, not the source.
+ */
+private object MeasurementContentSource : ContentSource {
+
+    override val name: String = "measurement"
+
+    override val locale: String = "en"
+
+    override val contentType: ContentType = ContentType.MANGA
 }
