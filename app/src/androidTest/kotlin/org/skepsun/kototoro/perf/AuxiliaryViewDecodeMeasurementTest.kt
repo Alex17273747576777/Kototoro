@@ -11,7 +11,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.skepsun.kototoro.reader.core.IntSize
+import androidx.compose.ui.unit.IntSize
 import org.skepsun.kototoro.reader.ui.compose.ReaderAuxiliaryDecodeSize
 import java.io.BufferedOutputStream
 import java.io.File
@@ -35,6 +35,10 @@ import java.io.File
  *
  * The rule is not reimplemented here. It is the same object the composables call, so a change in the
  * rule changes this bench in the same commit.
+ *
+ * Note the `IntSize`: this file uses `androidx.compose.ui.unit.IntSize`, the same one
+ * `ReaderAuxiliaryDecodeSize` takes, and not `reader.core.IntSize`, which is a different type with the
+ * same name. Mixing them is a compile error, which is exactly how the first run of this bench failed.
  *
  * ## Honesty about what this is not
  *
@@ -148,7 +152,7 @@ class AuxiliaryViewDecodeMeasurementTest {
 
     private fun decodeTimes(file: File, sampleSize: Int): Decoded {
         val times = ArrayList<Long>(iterations)
-        var size = IntSize.Zero
+        var size = IntSize(0, 0)
         var bytes = 0L
         repeat(iterations) {
             val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
