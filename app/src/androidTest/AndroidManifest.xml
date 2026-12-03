@@ -4,11 +4,15 @@
 
     <application>
         <!-- Serves the harness's generated pages over content:// so that the production region decoder
-             can probe them; see MeasurementContentProvider for why an http URL is not enough. -->
+             can probe them; see MeasurementContentProvider for why an http URL is not enough.
+             Exported on purpose: the instrumentation runs in its own process with its own UID
+             (the provider's caller was 10139 while the app is 10138), so an unexported provider is
+             rejected with "Permission Denial ... not exported from UID". It lives in the androidTest
+             APK, so it exists in no build a user ever installs. -->
         <provider
             android:name="org.skepsun.kototoro.perf.MeasurementContentProvider"
             android:authorities="kototoro-test.pages"
-            android:exported="false"
+            android:exported="true"
             android:grantUriPermissions="true" />
         <!-- ProviderTestRule uses the platform mocks, which are an optional library since API 28. -->
         <uses-library android:name="android.test.mock" android:required="true" />
