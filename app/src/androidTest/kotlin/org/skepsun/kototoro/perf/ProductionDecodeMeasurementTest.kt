@@ -148,6 +148,11 @@ class ProductionDecodeMeasurementTest {
                 var kind = ""
                 var cacheHits = 0
                 repeat(iterations) {
+                    // Cold decode: the adapter stores every asset in Coil's memory cache, so without
+                    // this the second iteration is a lookup and the "decode cost" is 0-1 ms. The
+                    // memory cache is cleared but the disk cache is not, which is the honest middle
+                    // ground: the bytes do not travel the network again, but the decode really runs.
+                    loaderSelection.loader.memoryCache?.clear()
                     val started = System.nanoTime()
                     val asset = adapter.retryAsset(pageId) ?: error("no asset for ${spec.name}")
                     val elapsed = System.nanoTime() - started
