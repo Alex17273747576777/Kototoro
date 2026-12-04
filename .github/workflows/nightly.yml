@@ -190,10 +190,6 @@ jobs:
     needs: [build, windows]
     permissions:
       contents: read
-    # A macOS runner that fails to provision must not turn the whole nightly red:
-    # Android, Windows and iOS artifacts are already built at this point (run
-    # 47342244155 was failure only because of this job).
-    continue-on-error: true
     uses: ./.github/workflows/macos-build.yml
     secrets:
       GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET }}

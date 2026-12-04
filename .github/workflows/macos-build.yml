@@ -55,6 +55,10 @@ jobs:
       compatibility-url: ${{ vars.WINDOWS_COMPATIBILITY_URL }}
 
   build:
+    # This workflow is called from the nightly. A runner that fails to provision must not
+    # turn the whole nightly red, because Android, Windows and iOS are already built by then
+    # (run 47342244155 was failure only because of this job).
+    continue-on-error: true
     needs: windows
     if: ${{ !cancelled() && (needs.windows.result == 'success' || needs.windows.result == 'skipped') }}
     strategy:
