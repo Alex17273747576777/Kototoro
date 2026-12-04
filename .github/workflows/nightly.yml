@@ -126,7 +126,10 @@ jobs:
           BUILT_SHA: ${{ steps.assets.outputs.built_sha }}
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning title=Nightly not published::NIGHTLY_RELEASE_TOKEN is not set, so this nightly stays as a run artifact instead of a release. The APK was built and collected above."
+            exit 0
+          fi
           notes="Automated Nightly build from ${BUILD_REF} at ${BUILT_SHA}."
 
           if gh release view "$TAG_NAME" --repo "$NIGHTLY_REPOSITORY" >/dev/null 2>&1; then
@@ -176,7 +179,10 @@ jobs:
           TAG_NAME: ${{ needs.build.outputs.tag }}
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning title=Nightly release not updated::NIGHTLY_RELEASE_TOKEN is not set, so this package stays as a run artifact."
+            exit 0
+          fi
           gh release view "$TAG_NAME" --repo "$NIGHTLY_REPOSITORY" >/dev/null
           gh release upload "$TAG_NAME" release-windows/* --repo "$NIGHTLY_REPOSITORY" --clobber
 
@@ -212,7 +218,10 @@ jobs:
           TAG_NAME: ${{ needs.build.outputs.tag }}
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning title=Nightly release not updated::NIGHTLY_RELEASE_TOKEN is not set, so this package stays as a run artifact."
+            exit 0
+          fi
           gh release view "$TAG_NAME" --repo "$NIGHTLY_REPOSITORY" >/dev/null
           gh release upload "$TAG_NAME" release-macos/* --repo "$NIGHTLY_REPOSITORY" --clobber
 
@@ -245,7 +254,10 @@ jobs:
           TAG_NAME: ${{ needs.build.outputs.tag }}
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning title=Nightly release not updated::NIGHTLY_RELEASE_TOKEN is not set, so this package stays as a run artifact."
+            exit 0
+          fi
           gh release view "$TAG_NAME" --repo "$NIGHTLY_REPOSITORY" >/dev/null
           gh release upload "$TAG_NAME" release-ios/* --repo "$NIGHTLY_REPOSITORY" --clobber
       # The docs site rebuilds the AltStore sources from the releases, so the new IPA appears in them.
