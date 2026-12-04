@@ -61,7 +61,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
+          # macos-15 does not provision for this repository: the job comes back
+          # cancelled with an empty step list and takes the whole nightly down with it
+          # (run 47342244155). macos-14 is the public arm64 runner that does provision.
+          - runner: macos-14
             arch: arm64
           - runner: macos-15-intel
             arch: x64
