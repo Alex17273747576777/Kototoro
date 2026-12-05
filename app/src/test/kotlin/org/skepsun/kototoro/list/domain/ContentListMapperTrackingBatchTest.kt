@@ -26,6 +26,10 @@ class ContentListMapperTrackingBatchTest {
     private val settings = mockk<AppSettings> {
         every { getContentListBadges() } returns 0
         every { isTrackerEnabled } returns false
+        // ContentListMapper.getReadingStatuses asks this before any dashboard query runs
+        // (ContentListMapper.kt:444). Without an answer the whole batch throws MockKException
+        // before it can prove that no per-item query happened -- which is what this test is about.
+        every { isReadingStatusBadgeEnabled } returns false
     }
 
     private val mapper = ContentListMapper(

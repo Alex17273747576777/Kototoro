@@ -167,7 +167,7 @@ class WebDavNetworkModuleTest {
             val file = File.createTempFile("webdav-disconnect-", ".zip").apply { deleteOnExit() }
             withUploader(server) { uploader ->
                 val error = runCatching { uploader.downloadBackup("a.zip", file) }.exceptionOrNull()
-                assertTrue(error is java.io.IOException)
+                assertTrue(error is java.io.IOException, "expected IOException, got: $error")
             }
             assertEquals(1, server.requestCount)
         }
