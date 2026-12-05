@@ -450,6 +450,16 @@ configurations.all {
 	}
 }
 
+// Robolectric registra Conscrypt como proveedor TLS al arrancar el sandbox. `conscrypt-android` (dependencia
+// de producción) trae un JNI que sólo existe dentro del APK: en el host la clase falla con
+// UnsatisfiedLinkError antes de ejecutar un solo test. Conscrypt no se necesita en la JVM, así que se
+// excluye sólo del classpath de test — el APK no cambia.
+configurations.configureEach {
+	if (name.endsWith("UnitTestRuntimeClasspath")) {
+		exclude([group: "org.conscrypt", module: "conscrypt-android"])
+	}
+}
+
 dependencies {
 	implementation libs.androidx.profileinstaller
 	implementation project(':parser-api')
@@ -657,6 +667,13 @@ dependencies {
 	debugImplementation libs.workinspector
 
 	testImplementation libs.junit
+	// Robolectric: Bitmap.compress no existe en la JVM pura (android.jar de test son stubs que
+	// devuelven 0). Con esta dependencia el pipeline de recodificado se puede medir en :app sin
+	// emulador. Versión medida en Maven Central el 2026-12-05: 4.18.1.
+	testImplementation libs.robolectric
+	// `unitTests.all { useJUnitPlatform() }` sólo ve JUnit 5: los 23 ficheros que usan
+	// org.junit.Test y los tests con Robolectric (que es un runner de JUnit 4) no se ejecutaban.
+	testRuntimeOnly libs.junit.vintage
 	testImplementation libs.json
 	testImplementation libs.kotlinx.coroutines.test
 	testImplementation libs.kotest.property
