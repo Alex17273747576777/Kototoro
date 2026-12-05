@@ -60,7 +60,10 @@ class SettingsSearchHelperTest {
             .forEach { key ->
                 settings.getValue(key).destination shouldBe SettingsDestination.AppearanceInterfaceSettings
             }
-		settings.getValue("badges_top_left").destination shouldBe SettingsDestination.AppearanceBadgesSettings
+		// La pantalla de insignias se indexa por la preferencia que abre su panel (KEY_CARD_BADGES =
+		// "card_badges", SettingsSearchHelper.kt:62); "badges_top_left" es el conjunto que esa pantalla
+		// edita (AppSettings.kt:1660), no la entrada del índice. El test pedía la clave equivocada.
+		settings.getValue("card_badges").destination shouldBe SettingsDestination.AppearanceBadgesSettings
 		settings.getValue("show_language_preset_filter").destination shouldBe
 			SettingsDestination.AppearanceSearchFiltersSettings
 	}
