@@ -24,6 +24,8 @@ import org.skepsun.kototoro.core.util.ext.isContentZipUri
 import org.skepsun.kototoro.core.util.ext.isFileUri
 import org.skepsun.kototoro.core.util.ext.isZipUri
 import org.skepsun.kototoro.core.util.ext.toUnderlyingZipUri
+import org.skepsun.kototoro.reader.image.SuperResolutionEncodeChoice
+import org.skepsun.kototoro.reader.image.SuperResolutionEncodeFormat
 import org.skepsun.kototoro.reader.translate.data.OnnxModelManager
 import org.skepsun.kototoro.reader.translate.data.RealCuganNcnnEngine
 import org.skepsun.kototoro.reader.translate.data.RealEsrganNcnnEngine
@@ -63,8 +65,10 @@ class ReaderSuperResolutionManager @Inject constructor(
     private val MAX_INPUT_PIXELS_ESRGAN = 1500L * 2100L  // ~3.15M px -> 50M px output
     private val MAX_INPUT_PIXELS_CUGAN  = 3000L * 4200L  // ~12.6M px -> 50M px output
 
-    private val OUTPUT_EXTENSIONS = listOf("jpg", "webp")
-    private val OUTPUT_QUALITY = 92
+    // The decision itself lives in :reader-core (SuperResolutionEncodeChoice) so it is testable on the
+    // JVM; this class only performs the encoding. #7 tracks moving to q85, which now costs one argument
+    // instead of an edit inside an Android class.
+    private val OUTPUT_EXTENSIONS = SuperResolutionEncodeChoice.SUPPORTED_FORMATS.map { it.extension }
 
     // The native library stays loaded once an NCNN engine has been created, so pausing is safe from then on.
     @Volatile
@@ -187,16 +191,17 @@ class ReaderSuperResolutionManager @Inject constructor(
         if (resultBitmap != null) {
             // Encoding a 2x page as WebP took longer than many upscales; JPEG is several times faster to write
             // and to decode. Sources with transparency keep WebP, which JPEG would fill with black.
-            val (format, extension) = if (isOpaqueSource) {
-                Bitmap.CompressFormat.JPEG to "jpg"
-            } else {
-                Bitmap.CompressFormat.WEBP to "webp"
+            val choice = SuperResolutionEncodeChoice.resolve(isOpaqueSource = isOpaqueSource)
+            val format = when (choice.format) {
+                SuperResolutionEncodeFormat.JPEG -> Bitmap.CompressFormat.JPEG
+                SuperResolutionEncodeFormat.WEBP -> Bitmap.CompressFormat.WEBP
             }
+            val extension = choice.format.extension
             val outputFile = File(cacheDir, "sr_$hash.$extension")
             val partFile = File(cacheDir, "sr_$hash.$extension.part")
             try {
                 FileOutputStream(partFile).use { out ->
-                    resultBitmap.compress(format, OUTPUT_QUALITY, out)
+                    resultBitmap.compress(format, choice.quality, out)
                 }
                 check(partFile.renameTo(outputFile)) { "Cannot publish ${outputFile.name}" }
                 manageCache(cacheLimitMb)
