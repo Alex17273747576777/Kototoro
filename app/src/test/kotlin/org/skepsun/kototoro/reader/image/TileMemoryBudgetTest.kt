@@ -11,6 +11,17 @@ class TileMemoryBudgetTest {
 
     private val pageId = PageId(1L)
 
+    @Test
+    fun `the ledger cap and the planner budget are two different numbers`() {
+        // 256 MB caps residency; 64 MB decides whether a page is one bitmap or tiles. They are
+        // deliberately different (see the sizing note in TileMemoryBudget), and a refactor that
+        // collapsed them into one constant would compile and pass every other test in this file.
+        // This is the only test that can see both: TilePolicy lives in :reader-core, TileMemoryBudget here.
+        assertEquals(256L * 1024 * 1024, TileMemoryBudget.DEFAULT_MAX_BYTES)
+        assertEquals(64L * 1024 * 1024, TilePolicy.DEFAULT_WORKING_SET_COST_BUDGET_BYTES)
+        assertTrue(TileMemoryBudget.DEFAULT_MAX_BYTES > TilePolicy.DEFAULT_WORKING_SET_COST_BUDGET_BYTES)
+    }
+
     private fun key(id: Long, row: Int = 0): TileKey =
         TileKey(pageId = PageId(id), kind = TileKind.LATTICE, sampleSize = 1, col = 0, row = row)
 
