@@ -43,17 +43,28 @@ jobs:
 
       # The debug build workflow proves the module compiles; this one proves the tests do, and that includes
       # compiling every test source - which is what catches a test that references something that does not exist.
+      # Locale UTF-8 explícito: el informe HTML de Gradle se rompe con nombres de test no ASCII bajo
+      # LC_ALL=POSIX ("Could not generate test report ... unmappable characters") y la tarea falla sin
+      # que falle ningún test. Aquí no se ve porque los runners ya vienen en UTF-8; en un contenedor
+      # mínimo, sí. Medido en local: LC_ALL=POSIX falla, LANG=C.UTF-8 → 3698 tests, 0 fallos.
       - name: Run unit tests
+        env:
+          LANG: C.UTF-8
+          LC_ALL: C.UTF-8
         run: |
           # Vacio = toda la suite. Antes caia por defecto a los tests del lector, que es comodo para
           # medir pero deja el resto del proyecto sin compilar en CI: justo lo que este workflow
           # existe para evitar. El filtro se sigue pasando a mano cuando se quiere ir rapido.
+          #
+          # `:reader-core:jvmTest` va aparte desde PR #18: el módulo tenía 208 tests y este workflow
+          # solo corría `:app`. El nightly ya lo ejecutaba (nightly.yml:64), pero el nightly no corre
+          # en cada PR, así que un test roto en reader-core podía llegar a devel.
           FILTER="${{ github.event.inputs.test_filter || '' }}"
           echo "filter: $FILTER"
           if [ -n "$FILTER" ]; then
             ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace --tests "$FILTER"
           else
-            ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+            ./gradlew :app:testDebugUnitTest :reader-core:jvmTest --no-daemon --stacktrace
           fi
 
       - name: Upload test report
