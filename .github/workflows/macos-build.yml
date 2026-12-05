@@ -65,10 +65,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macos-15 does not provision for this repository: the job comes back
-          # cancelled with an empty step list and takes the whole nightly down with it
-          # (run 47342244155). macos-14 is the public arm64 runner that does provision.
-          - runner: macos-14
+          # Only runners GitHub actually hands to this repository. A job cancelled with an
+          # empty step list gives no clue on its own, so each one was checked against its
+          # check-run annotation:
+          #   macos-14     -> "The configuration 'macos-14-arm64-us-default' is not supported"
+          #                   (deterministic: it never provisions, for anyone)
+          #   macos-15     -> "The job was not acquired by Runner of type hosted ..." and
+          #                   "Due to capacity constraints, jobs targeting macOS arm64
+          #                   runners may experience longer queue times" (transient queue)
+          # The arm64 image is macos-15; its queue is why the job-level continue-on-error
+          # above exists.
+          - runner: macos-15
             arch: arm64
           - runner: macos-15-intel
             arch: x64
