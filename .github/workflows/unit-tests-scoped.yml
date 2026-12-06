@@ -45,11 +45,14 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      # JDK 21, no 17: medido el 2026-12-06 sobre el propio PR. Con JDK 17 el paso fallaba en **58 s**
+      # (exit 1, sin artefacto) porque este proyecto compila su build script y su toolchain con 21; el
+      # `unit-tests.yml` heredó el 17 de cuando el proyecto no lo pedía. 58 s = configuración, no tests.
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
       # La pieza que faltaba: sin caché, cada run vuelve a descargar 6 G de dependencias y compila de cero.
       # Con caché, el segundo run reutiliza la compilación de Kotlin entre PRs que tocan lo mismo.
