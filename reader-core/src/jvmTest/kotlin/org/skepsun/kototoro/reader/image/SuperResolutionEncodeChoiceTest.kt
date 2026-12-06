@@ -8,17 +8,18 @@ import org.junit.jupiter.api.Test
  * Step 1 of #7: the encode decision becomes a pure function with a test, so the quality can be changed
  * later *with evidence* instead of by editing a number inside an Android class.
  *
- * These tests describe today's behaviour (q92, JPEG for opaque, WEBP for transparent). When the q85
- * step lands, the first one is the test that must change, together with the pixel-fidelity test.
+ * These tests describe today's behaviour (q85 since #7, JPEG for opaque, WEBP for transparent). The
+ * pixel-fidelity evidence for the change lives in :app (Robolectric), because only there is
+ * `Bitmap.compress` a real codec.
  */
 class SuperResolutionEncodeChoiceTest {
 
     @Test
-    fun `opaque sources are written as jpeg at 92`() {
+    fun `opaque sources are written as jpeg at 85`() {
         val choice = SuperResolutionEncodeChoice.resolve(isOpaqueSource = true)
         assertEquals(SuperResolutionEncodeFormat.JPEG, choice.format)
         assertEquals("jpg", choice.format.extension)
-        assertEquals(92, choice.quality)
+        assertEquals(85, choice.quality)
     }
 
     @Test
@@ -26,7 +27,7 @@ class SuperResolutionEncodeChoiceTest {
         val choice = SuperResolutionEncodeChoice.resolve(isOpaqueSource = false)
         assertEquals(SuperResolutionEncodeFormat.WEBP, choice.format)
         assertEquals("webp", choice.format.extension)
-        assertEquals(92, choice.quality)
+        assertEquals(85, choice.quality)
     }
 
     @Test
@@ -48,9 +49,9 @@ class SuperResolutionEncodeChoiceTest {
     }
 
     @Test
-    fun `the quality is a parameter, so q85 is one call site away`() {
-        val q85 = SuperResolutionEncodeChoice.resolve(isOpaqueSource = true, quality = 85)
-        assertEquals(85, q85.quality)
-        assertEquals(SuperResolutionEncodeFormat.JPEG, q85.format)
+    fun `the quality is a parameter, so a further step down is one call site away`() {
+        val q70 = SuperResolutionEncodeChoice.resolve(isOpaqueSource = true, quality = 70)
+        assertEquals(70, q70.quality)
+        assertEquals(SuperResolutionEncodeFormat.JPEG, q70.format)
     }
 }

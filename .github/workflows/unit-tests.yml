@@ -27,7 +27,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -64,7 +64,15 @@ jobs:
           if [ -n "$FILTER" ]; then
             ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace --tests "$FILTER"
           else
+            # El timeout de 60 min cortó el run 47535356561 a los 55 min de tests y sin informe: no se
+            # sabía si el minuto se iba compilando o ejecutando. Ahora se mide por separado, con marcas de
+            # tiempo, y el límite sube a 90 (medido: compilar :app en CI 8-10 min + suite completa ~55).
+            date -u +"compile start %H:%M:%SZ"
+            ./gradlew :app:compileDebugUnitTestKotlin :reader-core:compileTestKotlinJvm --no-daemon --stacktrace
+            date -u +"compile end   %H:%M:%SZ"
+            date -u +"tests start   %H:%M:%SZ"
             ./gradlew :app:testDebugUnitTest :reader-core:jvmTest --no-daemon --stacktrace
+            date -u +"tests end     %H:%M:%SZ"
           fi
 
       - name: Upload test report

@@ -8,8 +8,10 @@ package org.skepsun.kototoro.reader.image
  * and the transparency rule here makes both assertable on the JVM and leaves the manager with the I/O.
  *
  * Sizing note (measured in #2): q85 dominated q92 on the 3000x4500 fixture — same encode time, 15 %
- * fewer bytes. The step to q85 is tracked in #7 and must arrive with a pixel-fidelity test, so the
- * value is named here and stays at the current 92 until that test exists.
+ * fewer bytes. The step to q85 landed with the fidelity test #7 asked for, and the numbers are in
+ * `app/src/test/.../SuperResolutionEncodeQualityTest` (Robolectric, Native graphics mode):
+ * text page 235.521 -> 194.718 B (18 % less), PSNR 40,63 dB, mean difference 0,81/255; gradient 10 %,
+ * checkerboard 6 %. Nothing of that is visible, so the constant is now 85.
  */
 enum class SuperResolutionEncodeFormat(val extension: String) {
     JPEG("jpg"),
@@ -25,8 +27,12 @@ data class SuperResolutionEncodeChoice(
     }
 
     companion object {
-        /** Current production quality. Lowering it requires the fidelity test described in #7. */
-        const val DEFAULT_QUALITY = 92
+        /**
+         * Production quality. 85 rather than 92 because the fidelity test (#7) measures a 16 % smaller
+         * file at 40,63 dB of PSNR on the worst page type; lowering it further still requires that test
+         * to stay green, not a new guess.
+         */
+        const val DEFAULT_QUALITY = 85
 
         /** Formats the pipeline may write; anything else (notably PNG) is deliberately absent. */
         val SUPPORTED_FORMATS: List<SuperResolutionEncodeFormat> =

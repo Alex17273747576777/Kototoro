@@ -37,6 +37,8 @@ json = "20250517"
 jna = "5.17.0"
 junit = "4.13.2"
 junitKtx = "1.3.0"
+junitVintage = "5.8.2"
+robolectric = "4.18.1"
 kotlin = "2.4.0"
 mihonImageDecoder = "e03b81e18a"
 usagiRpc = "1.0.2"
@@ -191,6 +193,8 @@ hilt-android-testing = { module = "com.google.dagger:hilt-android-testing", vers
 hilt-compiler = { module = "com.google.dagger:hilt-compiler", version.ref = "dagger" }
 json = { module = "org.json:json", version.ref = "json" }
 junit = { module = "junit:junit", version.ref = "junit" }
+junit-vintage = { module = "org.junit.vintage:junit-vintage-engine", version.ref = "junitVintage" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
 usagi-rpc = { module = "com.github.UsagiApp:OAuth2-RPC", version.ref = "usagiRpc" }
