@@ -1,0 +1,85 @@
+name: Unit Tests (scoped)
+
+# Por qué existe este workflow, existiendo `unit-tests.yml`:
+#
+# La suite completa de `:app` (3.698 tests) NO cabe en un runner estándar. Medido en dos intentos reales sobre
+# un PR de este repositorio:
+#
+#   run 47535356561 · 60 min → cancellado a los 55 min, sin artefacto
+#   run 47548381614 · 90 min → cancellado a la 1 h 30 min, sin artefacto
+#
+# No es la suite: es la compilación en frío de `:app` (20-36 min medidos en local, más con el runner frío).
+# Subir el timeout otra vez es cosmético. Lo que sí funciona es un job **filtrado** que compile and ejecute
+# sólo el paquete que el PR toca, y una **caché de Gradle** entre ejecuciones (el paso `Set up Gradle`, que es
+# justo lo que le faltaba a `unit-tests.yml` para ser viable).
+#
+# Ámbito: `org.skepsun.kototoro.reader.*` — el lector de imágenes, que es donde vive el trabajo abierto (#7,
+# #22) y donde vive la mayoría de los tests JVM de `:app`.
+#
+# Este workflow es un complemento, no un sustituto: `unit-tests.yml` sigue siendo el que cubre la suite entera
+# en el nightly y en `devel`.
+
+on:
+  pull_request:
+    paths:
+      - 'app/src/test/**'
+      - 'app/src/main/**'
+      - 'reader-core/**'
+      - '.github/workflows/unit-tests-scoped.yml'
+  workflow_dispatch:
+    inputs:
+      test_filter:
+        description: 'Gradle --tests filter (paquete o clase)'
+        required: true
+        default: 'org.skepsun.kototoro.reader.*'
+
+concurrency:
+  group: unit-tests-scoped-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scoped:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      # La pieza que faltaba: sin caché, cada run vuelve a descargar 6 G de dependencias y compila de cero.
+      # Con caché, el segundo run reutiliza la compilación de Kotlin entre PRs que tocan lo mismo.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Scoped unit tests
+        env:
+          LANG: C.UTF-8
+          LC_ALL: C.UTF-8
+        run: |
+          FILTER="${{ github.event.inputs.test_filter || 'org.skepsun.kototoro.reader.*' }}"
+          echo "filter: $FILTER"
+          date -u +"start %H:%M:%SZ"
+          ./gradlew :app:testDebugUnitTest :reader-core:jvmTest \
+            --tests "$FILTER" --no-daemon --stacktrace
+          date -u +"end   %H:%M:%SZ"
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-report-scoped
+          path: |
+            app/build/reports/tests/testDebugUnitTest
+            reader-core/build/reports/tests/jvmTest
+          if-no-files-found: ignore
+          retention-days: 14
